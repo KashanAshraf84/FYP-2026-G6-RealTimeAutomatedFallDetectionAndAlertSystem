@@ -25,6 +25,11 @@ After the first setup, `powershell -ExecutionPolicy Bypass -File .\start.ps1` ru
 
 macOS/Linux: use `python3 -m venv .venv`, `.venv/bin/python` in place of the Windows interpreter path, and `export DJANGO_DEBUG=1`.
 
+## Send to another PC (one double-click there)
+
+Double-click `MAKE_SHARE_PACKAGE.bat`. It writes `GuardianAI_share_<date>.zip` next to the project folder. The ZIP contains the project, a `README_FIRST.txt` and its own `.env` with **only the e-mail login** from this PC (no database settings, so the receiver gets the built-in SQLite database automatically). Left out: `.venv`, `instance/`, demo videos, caches, per-PC files.
+The receiver installs Python 3.12 (tick "Add to PATH"), unzips, and double-clicks `run.bat`. The first start downloads the AI libraries (needs internet); e-mail works without any setup. The ZIP holds the project Gmail app password, so send it privately and never upload it publicly.
+
 ## Database
 
 SQLite (a file in `instance/`) is the zero-setup default. For PostgreSQL, set these in `.env` and run `manage.py migrate`:

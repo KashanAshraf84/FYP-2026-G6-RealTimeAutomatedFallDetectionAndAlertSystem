@@ -63,6 +63,10 @@ the presentation; all December work is in the app around it.
 - **Password reset:** the 6-digit code is entered in six boxes (`static/otp-input.js`; auto-advance, backspace, paste of the whole code).
   The hidden real field keeps the server unchanged. The browser app has no reset-code screen (its accounts are local).
 - **Time zone:** `GUARDIAN_TIME_ZONE`, default `Asia/Karachi` (was UTC, so server-rendered times were 5 h off).
+- **Share package (12-08):** `MAKE_SHARE_PACKAGE.bat` → `deploy/make_share_package.py` builds `FYP-2\GuardianAI_share_<date>.zip`
+  (project + README_FIRST.txt + a `.env` with only EMAIL_* / time zone / detector keys, no DB keys → SQLite). Receiver: install Python 3.12,
+  unzip, double-click `run.bat`. Why it was needed: `.env` is git-ignored, so the Gmail login never travels with GitHub copies.
+  Tested by unzipping to an empty folder: SQLite created inside it, REAL e-mail mode, Postgres untouched.
 - **Helper:** `FINISH_SETUP.bat` → `deploy/finish_setup.py`: asks for the Gmail address + app password (tests the login, writes only
   those two keys to `.env`) and an HF write token (used once to publish, not saved). Secrets can be copied and then read from the
   clipboard (pasting into hidden prompts did not work).
