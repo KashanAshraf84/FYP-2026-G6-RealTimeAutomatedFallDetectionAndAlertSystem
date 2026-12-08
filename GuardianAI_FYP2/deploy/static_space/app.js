@@ -28,6 +28,33 @@ const flash = msg => flashes.push(msg);
 function toast(message) { const el = document.getElementById('toast'); if (!el) return; el.textContent = message; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 5000); }
 const go = hash => { location.hash = hash; };
 
+// ------------------------------------------------------------------ alarm sound (same as the Django workspace, static/app.js)
+// A buzzer tone made with the Web Audio API when an incident is recorded. On by default; the bell in the top bar turns it
+// off/on for this device. Browsers allow sound only after a click on the page, so the bell pulses until then.
+const alarm = (() => {
+  const KEY = 'guardian-alarm', SECONDS = 6;
+  let ctx = null, osc = null, until = 0;
+  const enabled = () => { try { return localStorage.getItem(KEY) !== 'off'; } catch { return true; } };
+  const audio = () => { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; if (!ctx) { ctx = new AC(); ctx.onstatechange = paint; } if (ctx.state === 'suspended') ctx.resume().catch(() => {}); return ctx; };
+  function paint() {
+    const b = document.getElementById('alarm-toggle'); if (!b) return; const on = enabled(), ready = !!ctx && ctx.state === 'running';
+    b.textContent = on ? '🔔' : '🔕'; b.setAttribute('aria-pressed', String(on)); b.classList.toggle('needs-click', on && !ready);
+    b.title = !on ? 'Alarm sound is off. Click to turn it on.' : ready ? 'Alarm sound is on. Click to turn it off.' : 'Alarm sound is on. Click anywhere on the page once so the browser allows sound.';
+  }
+  function silence() { try { osc?.stop(); } catch { /* already stopped */ } osc = null; until = 0; }
+  function ring(seconds = SECONDS) {
+    if (!enabled()) return false; const c = audio(); if (!c || c.state !== 'running') { paint(); return false; }
+    const now = c.currentTime; if (now < until) return true; until = now + seconds;
+    const gain = c.createGain(), o = c.createOscillator(); o.type = 'square'; gain.gain.value = 0.0001; o.connect(gain); gain.connect(c.destination);
+    for (let i = 0; i * 0.5 < seconds; i++) { const t = now + i * 0.5; o.frequency.setValueAtTime(i % 2 ? 740 : 980, t); gain.gain.setValueAtTime(0.0001, t); gain.gain.exponentialRampToValueAtTime(0.22, t + 0.02); gain.gain.setValueAtTime(0.22, t + 0.36); gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.44); }
+    o.start(now); o.stop(now + seconds); o.onended = () => { if (osc === o) osc = null; }; osc = o; return true;
+  }
+  function toggle() { const on = !enabled(); try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch { /* ignore */ } if (on) { audio(); setTimeout(() => ring(0.9), 50); toast('Alarm sound on.'); } else { silence(); toast('Alarm sound off on this device.'); } paint(); }
+  ['pointerdown', 'keydown', 'touchstart'].forEach(t => addEventListener(t, () => { if (enabled()) audio(); paint(); }, { capture: true, passive: true }));
+  return { ring, silence, toggle, paint, enabled };
+})();
+try { if (localStorage.getItem('guardian-sidebar') === 'collapsed') document.documentElement.classList.add('sidebar-collapsed'); } catch { /* ignore */ }
+
 // ------------------------------------------------------------------ routing
 function route() {
   const h = location.hash.replace(/^#/, '') || '/';
@@ -64,10 +91,18 @@ function renderShell(user) {
   shellUser = user;
   const staff = store.isStaff(user);
   document.body.className = theme === 'dark' ? 'dark' : '';
-  root.innerHTML = `<div class="app-shell"><aside class="sidebar"><a href="#/" class="brand"><span class="brand-mark">G<span>+</span></span><span>Guardian<span class="violet">AI</span><small>CARE, WITH A CLOSER EYE.</small></span></a><div class="nav-label">WORKSPACE</div><nav aria-label="Main navigation"><a href="#/" data-page="wall camera"><span>▦</span> Monitor wall</a><a href="#/cameras" data-page="cameras"><span>◉</span> Cameras</a><a href="#/events" data-page="events event"><span>◷</span> Event history</a><a href="#/notifications" data-page="notifications"><span>♧</span> Notifications</a><a href="#/reports" data-page="reports"><span>▥</span> Reports</a>${staff ? '<a href="#/settings" data-page="settings"><span>⚙</span> Settings</a>' : ''}</nav><div class="sidebar-bottom"><div class="project-note"><span class="dot violet-dot"></span> FYP-2 workspace<p>Real-time fall detection<br>& caregiver response</p></div><div class="profile"><span class="avatar">${esc(user.username[0].toUpperCase())}</span><div><strong>${esc(user.username)}</strong><small>${staff ? 'Administrator' : 'Caregiver'}</small></div><form class="signout"><button class="icon-button" title="Sign out" aria-label="Sign out">↗</button></form></div></div></aside>
-<div class="main-shell"><header class="topbar"><span><span class="dot"></span> BROWSER DEMO WORKSPACE · DATA STAYS ON THIS DEVICE</span><div><a id="live-link" class="live-link" href="#/" hidden></a><time id="clock"></time><form class="mobile-signout signout"><button class="icon-button" aria-label="Sign out" title="Sign out">↗</button></form><button type="button" id="theme-toggle" class="icon-button" aria-label="Toggle dark theme">◐</button></div></header><main id="main"></main><footer>GuardianAI <span>FYP-2026-G6 · Research & development</span><span>Model scores are not measured accuracy.</span></footer></div></div><div id="toast" role="status" hidden></div>`;
+  root.innerHTML = `<div class="app-shell"><aside class="sidebar" id="sidebar"><a href="#/" class="brand"><span class="brand-mark">G<span>+</span></span><span>Guardian<span class="violet">AI</span><small>CARE, WITH A CLOSER EYE.</small></span></a><div class="nav-label">WORKSPACE</div><nav aria-label="Main navigation"><a href="#/" data-page="wall camera"><span>▦</span> Monitor wall</a><a href="#/cameras" data-page="cameras"><span>◉</span> Cameras</a><a href="#/events" data-page="events event"><span>◷</span> Event history</a><a href="#/notifications" data-page="notifications"><span>♧</span> Notifications</a><a href="#/reports" data-page="reports"><span>▥</span> Reports</a>${staff ? '<a href="#/settings" data-page="settings"><span>⚙</span> Settings</a>' : ''}</nav><div class="sidebar-bottom"><div class="project-note"><span class="dot violet-dot"></span> FYP-2 workspace<p>Real-time fall detection<br>& caregiver response</p></div><div class="profile"><span class="avatar">${esc(user.username[0].toUpperCase())}</span><div><strong>${esc(user.username)}</strong><small>${staff ? 'Administrator' : 'Caregiver'}</small></div><form class="signout"><button class="icon-button" title="Sign out" aria-label="Sign out">↗</button></form></div></div></aside>
+<div class="main-shell"><header class="topbar"><span class="topbar-left"><button type="button" id="sidebar-toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" aria-label="Collapse or expand the sidebar">☰</button><span><span class="dot"></span> BROWSER DEMO WORKSPACE · DATA STAYS ON THIS DEVICE</span></span><div><a id="live-link" class="live-link" href="#/" hidden></a><time id="clock"></time><form class="mobile-signout signout"><button class="icon-button" aria-label="Sign out" title="Sign out">↗</button></form><button type="button" id="alarm-toggle" class="icon-button" aria-label="Alarm sound on or off" aria-pressed="true">🔔</button><button type="button" id="theme-toggle" class="icon-button" aria-label="Toggle dark theme">◐</button></div></header><main id="main"></main><footer>GuardianAI <span>FYP-2026-G6 · Research & development</span><span>Model scores are not measured accuracy.</span></footer></div></div><div id="toast" role="status" hidden></div>`;
   root.querySelectorAll('form.signout').forEach(f => f.addEventListener('submit', e => { e.preventDefault(); engineStopAll(); store.logout(); shellUser = null; go('/login'); render(); }));
   document.getElementById('theme-toggle').addEventListener('click', () => { theme = theme === 'dark' ? 'light' : 'dark'; document.body.classList.toggle('dark', theme === 'dark'); try { localStorage.setItem('guardian-theme', theme); } catch { /* ignore */ } });
+  const sideBtn = document.getElementById('sidebar-toggle'), docEl = document.documentElement;
+  const paintSide = () => { const c = docEl.classList.contains('sidebar-collapsed'); sideBtn.setAttribute('aria-expanded', String(!c)); sideBtn.title = c ? 'Expand the sidebar' : 'Collapse the sidebar'; };
+  sideBtn.addEventListener('click', () => { docEl.classList.toggle('sidebar-collapsed'); try { localStorage.setItem('guardian-sidebar', docEl.classList.contains('sidebar-collapsed') ? 'collapsed' : 'open'); } catch { /* ignore */ } paintSide(); });
+  root.querySelectorAll('.sidebar nav a').forEach(a => { a.title = a.textContent.trim(); });
+  paintSide();
+  document.getElementById('alarm-toggle').addEventListener('click', alarm.toggle);
+  document.getElementById('toast').addEventListener('click', alarm.silence);
+  alarm.paint();
   const clock = document.getElementById('clock'); const tick = () => { clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }; tick(); setInterval(tick, 1000);
   updateLiveLink();
 }
@@ -258,6 +293,7 @@ function cameraPage(user, id) {
     stopBtn?.addEventListener('click', () => engineStop(cam.id));
     document.getElementById('create-demo')?.addEventListener('click', () => {
       const { fresh } = store.createDemo(cam.id, user);
+      if (fresh) alarm.ring(); // same as the Django workspace: a (labelled) demo incident also sounds the alarm
       flash(fresh ? 'Demo incident created. It is excluded from real reports and external email.' : 'A demo event was just created. Open it in Events.');
       go('/events');
     });
@@ -356,7 +392,8 @@ function settingsPage(user) {
 subscribe((type, detail) => {
   if (type === 'state') updateLiveLink();
   if (type !== 'incident') return;
-  if (!document.querySelector('#monitor')) toast('New incident recorded: #' + detail.map(e => e.id).join(', #'));
+  const played = alarm.ring();
+  if (!document.querySelector('#monitor')) toast('⚠ FALL ALERT · incident #' + detail.map(e => e.id).join(', #') + (played ? ' · click to silence' : ''));
   let enabled = false; try { enabled = localStorage.getItem('guardian-notifications') === 'yes'; } catch { /* ignore */ }
   if (enabled && 'Notification' in window && Notification.permission === 'granted') {
     for (const e of detail) { const n = new Notification('GuardianAI: possible fall', { body: `${store.camera(e.camera)?.name || 'Camera'} · review incident #${e.id}`, tag: 'guardian-' + e.id, icon: './icon.png' }); n.onclick = () => { window.focus(); go(`/events/${e.id}`); }; }

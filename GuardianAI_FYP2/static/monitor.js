@@ -23,6 +23,21 @@
   if(result.predictions.length){subjects.className='';const keep=new Set();for(const p of result.predictions){subjectCard(p);keep.add(p.track_id);}for(const c of [...subjects.children])if(!keep.has(c.dataset.track))c.remove();}
   else{subjects.className='empty';subjects.replaceChildren();subjects.textContent=result.ready?'No subjects returned by the model.':'Waiting for a trained detector.';}
  }
+ // ---- "Recent incidents" list: refreshed at once when this page records an alert, and every 3 s
+ // (alerts from other tabs, devices or the server worker), so no page reload is needed.
+ const recent=document.getElementById('recent-incidents');let recentKey='';
+ async function loadRecent(){
+  if(!recent||document.hidden&&recentKey)return;
+  try{
+   const r=await fetch(recent.dataset.url,{headers:{Accept:'application/json'}});if(!r.ok||r.redirected)return;
+   const {events}=await r.json();const key=JSON.stringify(events);if(key===recentKey)return;recentKey=key;
+   if(!events.length){const p=document.createElement('p');p.textContent='No incidents for this source.';recent.replaceChildren(p);return;}
+   recent.replaceChildren(...events.map(e=>{const a=document.createElement('a');a.className='event-link'+(e.status==='open'?' is-open':'');a.href='/events/'+e.id+'/';a.textContent='#'+e.id+' · '+e.time+' · '+e.status_label+' ';if(e.demo){const s=document.createElement('span');s.className='pill';s.textContent='DEMO';a.append(s);}return a;}));
+  }catch{/* app.js shows connection problems */}
+ }
+ if(recent){loadRecent();const recentTimer=setInterval(loadRecent,3000);window.addEventListener('pagehide',()=>clearInterval(recentTimer));}
+ const onIncident=r=>{if(r.event_ids?.length)loadRecent();};
+
  function idle(){
   state.textContent='STOPPED';if(stopButton)stopButton.disabled=true;if(startWebcam)startWebcam.disabled=false;if(startVideo)startVideo.disabled=!objectUrl;placeholder.hidden=false;webcamOn=false;
  }
@@ -41,7 +56,7 @@
   busy();
   try{
    await G.start(cameraId,{video,canvas,device:(deviceSelect&&!deviceSelect.hidden&&deviceSelect.value)||G.live.all()[cameraId]||'',
-    onResult:(r,fps)=>render(r,fps,r.latency_ms),onError:msg=>{message.textContent=msg;idle();}});
+    onResult:(r,fps)=>{render(r,fps,r.latency_ms);onIncident(r);},onError:msg=>{message.textContent=msg;idle();}});
    webcamOn=true;if(resumed)message.textContent='Webcam resumed. It keeps running on other pages until you press Stop.';
    listDevices();
   }catch(e){message.textContent='Camera could not start: '+e.message;G.live.remove(cameraId);idle();}
@@ -56,7 +71,7 @@
  startVideo?.addEventListener('click',async()=>{
   try{video.currentTime=0;await video.play();busy();
    fileSender=G.createSender({video,overlay:new G.Overlay(canvas,video),frameUrl:monitor.dataset.frameUrl,csrf:monitor.querySelector('[name=csrfmiddlewaretoken]').value,
-    onResult:(r,fps)=>{render(r,fps,r.latency_ms);if(r.event_ids?.length)toast('New incident recorded: #'+r.event_ids.join(', #'));},
+    onResult:(r,fps)=>{render(r,fps,r.latency_ms);if(r.event_ids?.length){window.GuardianAlarm?.raise(r.event_ids,{camera:document.querySelector('h1')?.textContent});onIncident(r);}},
     onError:msg=>{message.textContent=msg;stopFile();idle();},onStop:()=>{stopFile();idle();}});
    fileSender.start();
   }catch(e){message.textContent='Video could not play: '+e.message;stopFile();idle();}

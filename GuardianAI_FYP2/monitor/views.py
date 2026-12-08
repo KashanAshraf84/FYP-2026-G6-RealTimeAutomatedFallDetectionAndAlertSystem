@@ -10,9 +10,10 @@ from django.http import JsonResponse, HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-from .models import Camera, Event, DetectionSettings, Audit, Delivery
+from .models import Camera, Event, DetectionSettings, Audit, Delivery, EmailLog
 from .forms import CameraForm, SettingsForm, ReviewForm
-from .services import ingest, notify
+from .services import ingest, notify, queue_fall_email, render_snapshot
+from . import mailer
 from ai.runtime import next_frame_ms, predict
 
 log = logging.getLogger(__name__)
@@ -126,6 +127,28 @@ def camera_detail(request, pk):
     )
 
 
+@login_required
+def camera_events(request, pk):
+    """Latest incidents of one camera, polled by the camera page so the list updates without a reload."""
+    camera = get_object_or_404(Camera, pk=pk)
+    return JsonResponse(
+        {
+            "events": [
+                {
+                    "id": e.pk,
+                    "status": e.status,
+                    "status_label": e.get_status_display(),
+                    "demo": e.is_demo,
+                    "track": e.track_id,
+                    "confidence": e.confidence,
+                    "time": timezone.localtime(e.created_at).strftime("%H:%M:%S"),
+                }
+                for e in Event.objects.filter(camera=camera)[:5]
+            ]
+        }
+    )
+
+
 @require_POST
 @staff
 def frame(request, pk):
@@ -161,7 +184,7 @@ def frame(request, pk):
     started = time.perf_counter()
     try:
         result = predict(rgb, camera.pk)
-        created = ingest(camera, result)
+        created = ingest(camera, result, snapshot=body, base_url=request.build_absolute_uri("/"))
         LIVE_FRAMES[camera.pk] = (time.time(), body)
     except Exception:
         log.exception("Inference failed for camera %s", camera.pk)
@@ -377,23 +400,66 @@ def reports(request):
 
 @staff
 def settings_view(request):
-    form = SettingsForm(request.POST or None, instance=DetectionSettings.current())
+    cfg = DetectionSettings.current()
+    form = SettingsForm(request.POST or None, instance=cfg)
+    testing = request.POST.get("action") == "test_email"
+    if request.method == "POST" and testing and "email_recipient" not in request.POST:
+        return send_test_email(request)  # older page without the settings fields: send with the saved values
     if request.method == "POST" and form.is_valid():
-        form.save()
-        audit(
-            request,
-            "settings_saved",
-            "Alert thresholds and email configuration updated",
-        )
-        messages.success(request, "Settings saved. New predictions use these values.")
+        # "Send test e-mail" submits the same form, so a ticked box is never lost by testing first.
+        if form.has_changed() or not testing:
+            form.save()
+            audit(
+                request,
+                "settings_saved",
+                "Alert thresholds and email configuration updated",
+            )
+            messages.success(request, "Settings saved. New predictions use these values.")
+        if testing:
+            return send_test_email(request)
         return redirect("settings")
-    return render(request, "settings.html", {"form": form})
+    return render(
+        request,
+        "settings.html",
+        {"form": form, "transport": mailer.transport_summary(), "cfg": cfg},
+    )
+
+
+def send_test_email(request):
+    """Settings > Send test e-mail: a sample fall alert to the saved recipients (uses a live frame if one exists)."""
+    cfg = DetectionSettings.current()
+    if not cfg.email_recipient:
+        messages.error(request, "Save an alert recipient first.")
+        return redirect("settings")
+    camera = Camera.objects.order_by("pk").first() or Camera(pk=0, name="Sample camera", location="Sample ward")
+    sample = Event(
+        camera=camera,
+        track_id="P1",
+        label="fall",
+        confidence=0.93,
+        model_version="test-email",
+        created_at=timezone.now(),
+    )
+    image = None
+    live = LIVE_FRAMES.get(camera.pk) if camera.pk else None
+    if cfg.email_snapshot and live and time.time() - live[0] <= SNAPSHOT_MAX_AGE_S:
+        image = render_snapshot(live[1], None, sample)
+    row = queue_fall_email(
+        sample, cfg, image=image, base_url=request.build_absolute_uri("/"), test=True, wait=True
+    )
+    audit(request, "test_email_sent", f"E-mail log #{row.pk}: {row.status}")
+    if row.status == "sent":
+        messages.success(request, f"Test e-mail accepted by the mail server for {row.to} (log #{row.pk}). Check the inbox and spam folder.")
+    elif row.status == "console":
+        messages.info(request, f"Console mode: the test e-mail was printed in the server window, not sent (log #{row.pk}). Add SMTP settings to .env.")
+    else:
+        retry = " It will be retried automatically." if row.status == "retrying" else ""
+        messages.error(request, f"Test e-mail failed (log #{row.pk}, code {row.error_code}): {row.error_reason}{retry}")
+    return redirect("settings")
 
 
 @login_required
 def notifications(request):
-    from django.conf import settings
-
     return render(
         request,
         "notifications.html",
@@ -401,7 +467,10 @@ def notifications(request):
             "deliveries": Delivery.objects.select_related(
                 "event", "event__camera"
             ).order_by("-created_at")[:50],
-            "email_console": settings.EMAIL_BACKEND.endswith("console.EmailBackend"),
+            "email_console": mailer.is_console(),
+            "transport": mailer.transport_summary(),
             "cfg": DetectionSettings.current(),
+            # Recipients and subjects are visible to Administrators and Operators only.
+            "email_logs": EmailLog.objects.select_related("event")[:50] if request.user.is_staff else None,
         },
     )

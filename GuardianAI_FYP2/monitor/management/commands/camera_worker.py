@@ -58,7 +58,7 @@ class Command(BaseCommand):
                 if w > 960:
                     bgr = cv2.resize(bgr, (960, round(h * 960 / w)))
                 frame = Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
-                ingest(camera, predict(frame, camera.pk))
+                ingest(camera, predict(frame, camera.pk), snapshot=frame)
                 time.sleep(max(0, 1 / o["fps"] - (time.monotonic() - started)))
         except KeyboardInterrupt:
             pass

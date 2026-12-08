@@ -22,7 +22,7 @@ Severity: **H**igh / **M**edium / **L**ow. Nothing here has been fixed (analysis
 | F1 | H | State is per process (trackers, `LIVE_FRAMES`, cache). Multi-process WSGI or several workers will break tracking, previews and lockouts. Documented as unsupported. |
 | F2 | M | One global inference lock: all cameras serialize on one model; throughput drops with more cameras. |
 | F3 | M | Camera worker does not auto-reconnect; exits on EOF/disconnect; no supervisor. Two workers for one camera are not prevented. Worker frames do not feed the wall snapshot. |
-| F4 | M | Email is synchronous inside the frame request (up to 10 s), no retry or queue; "submitted" is not delivery. A slow SMTP stalls the camera pipeline. |
+| F4 | L | (Changed 2026-12-07) E-mail is now logged in `monitor_emaillog` and sent from a background thread with 3 retries, so SMTP no longer stalls frames. Retries live in the server process: if it stops, run `manage.py send_pending_emails` (snapshot is lost by then). "Sent" still means accepted by SMTP, not delivered. |
 | F5 | M | `ingest()` runs `select_for_update`; on SQLite this gives no row locks (relies on `IMMEDIATE` transactions). Concurrent cameras can still contend ("database is locked" mitigated by 20 s timeout). |
 | F6 | M | Warm-up thread starts only when `"runserver" in sys.argv`; under other servers (gunicorn/waitress) the first frame pays model load time, and failures are silently swallowed. |
 | F7 | M | `TIME_ZONE = "UTC"`: "today"/report days are UTC days, not the hospital's local days, despite labels saying "local". |

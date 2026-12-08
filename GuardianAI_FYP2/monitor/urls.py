@@ -11,6 +11,7 @@ urlpatterns = [
     path("cameras/<int:pk>/frame/", v.frame, name="frame"),
     path("cameras/<int:pk>/snapshot/", v.snapshot, name="snapshot"),
     path("cameras/<int:pk>/demo/", v.demo, name="demo"),
+    path("cameras/<int:pk>/events/", v.camera_events, name="camera_events"),
     path("events/", v.events, name="events"),
     path("events/export/", v.export, name="export"),
     path("events/<int:pk>/", v.event_detail, name="event"),

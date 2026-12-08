@@ -9,10 +9,14 @@ from django.utils import timezone
 from ai.contracts import Prediction, Result
 from ai.runtime import validate
 from ai.evaluate import evaluate
-from .models import Camera, Event, TrackState, DetectionSettings, Delivery
+from .models import Camera, Event, TrackState, DetectionSettings, Delivery, EmailLog
 from .services import ingest
 
+# E-mail is sent inline with no retry wait in tests (threads would not see the test transaction).
+SYNC_MAIL = override_settings(GUARDIAN_EMAIL_ASYNC=False, GUARDIAN_EMAIL_RETRY_DELAYS=[0, 0, 0])
 
+
+@SYNC_MAIL
 class Workflows(TestCase):
     def setUp(self):
         self.admin = get_user_model().objects.create_user(
@@ -201,11 +205,100 @@ class Workflows(TestCase):
         cfg.email_enabled = True
         cfg.email_recipient = "a@example.test"
         cfg.save()
-        with patch("monitor.services.send_mail", side_effect=RuntimeError("failure")):
+        with patch("monitor.mailer.EmailMultiAlternatives.send", side_effect=RuntimeError("failure")):
             for _ in range(3):
                 ingest(self.camera, self.result)
         self.assertEqual(Event.objects.count(), 1)
         self.assertEqual(Delivery.objects.get(channel="email").status, "failed")
+        row = EmailLog.objects.get()
+        # Saved first, then 1 attempt + 3 retries, then marked failed with the reason.
+        self.assertEqual((row.kind, row.status, row.attempts, row.retry_count), ("fall_alert", "failed", 4, 3))
+        self.assertEqual(row.error_code, "RuntimeError")
+        self.assertIn("failure", row.error_message)
+        self.assertIsNotNone(row.failed_at)
+        self.assertIsNone(row.sent_at)
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_fall_email_has_details_snapshot_cc_bcc_and_log(self):
+        from django.core import mail
+
+        cfg = DetectionSettings.current()
+        cfg.email_enabled, cfg.email_recipient = True, "nurse@example.test"
+        cfg.email_cc, cfg.email_bcc = "head@example.test", "it@example.test, audit@example.test"
+        cfg.save()
+        frame = io.BytesIO()
+        Image.new("RGB", (320, 240), "gray").save(frame, "JPEG")
+        boxed = replace(self.result, predictions=[Prediction("P1", "fall", 0.94, (0.2, 0.3, 0.6, 0.9))])
+        for _ in range(3):
+            ingest(self.camera, boxed, snapshot=frame.getvalue(), base_url="http://ward-pc:8000/")
+        event = Event.objects.get()
+        msg = mail.outbox[0]
+        self.assertEqual((msg.to, msg.cc, msg.bcc), (["nurse@example.test"], ["head@example.test"], ["it@example.test", "audit@example.test"]))
+        self.assertIn("Ward A", msg.subject)
+        self.assertIn("Test ward", msg.subject)
+        self.assertIn(f"http://ward-pc:8000/events/{event.pk}/", msg.body)
+        self.assertIn("94.0%", msg.body)
+        self.assertIn("cid:snapshot", msg.alternatives[0][0])
+        self.assertEqual(len(msg.attachments), 1)
+        row = EmailLog.objects.get()
+        self.assertEqual((row.status, row.attempts, row.retry_count, row.event_id), ("sent", 1, 0, event.pk))
+        self.assertEqual(row.cc, "head@example.test")
+        self.assertIn(".jpg", row.attachments)
+        self.assertIsNotNone(row.scheduled_at)
+        self.assertIsNotNone(row.sent_at)
+        self.assertEqual(Delivery.objects.get(channel="email").status, "submitted")
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_email_retry_then_success_and_error_codes(self):
+        import smtplib
+
+        cfg = DetectionSettings.current()
+        cfg.email_enabled, cfg.email_recipient, cfg.email_snapshot = True, "a@example.test", False
+        cfg.save()
+        auth = smtplib.SMTPAuthenticationError(535, b"5.7.8 Username and Password not accepted")
+        with patch("monitor.mailer.EmailMultiAlternatives.send", side_effect=[auth, ConnectionRefusedError(), 1]):
+            for _ in range(3):
+                ingest(self.camera, self.result)
+        row = EmailLog.objects.get()
+        self.assertEqual((row.status, row.attempts, row.retry_count), ("sent", 3, 2))
+        self.assertEqual(row.error_code, "refused")  # last error before success is kept
+        from monitor.mailer import describe_error
+
+        self.assertEqual(describe_error(auth)[0], "535")
+        self.assertIn("app password", describe_error(auth)[1])
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_settings_test_email_and_disabled_by_default(self):
+        from django.core import mail
+
+        self.assertFalse(DetectionSettings.current().email_enabled)
+        self.client.post("/settings/", {"action": "test_email"})
+        self.assertEqual(len(mail.outbox), 0)  # no recipient yet
+        cfg = DetectionSettings.current()
+        cfg.email_recipient = "a@example.test"
+        cfg.save()
+        self.client.post("/settings/", {"action": "test_email"})
+        self.assertTrue(mail.outbox[0].subject.startswith("[TEST]"))
+        self.assertEqual(EmailLog.objects.get().kind, "test")
+        r = self.client.post("/settings/", {"confidence": 0.8, "consecutive_frames": 3, "cooldown_seconds": 30,
+                                            "email_recipient": "a@example.test", "email_cc": "not an email"})
+        self.assertTrue(r.context["form"].has_error("email_cc"))
+        # ticking the box and pressing "Save & send test e-mail" keeps the tick (it once only sent the test)
+        self.client.post("/settings/", {"confidence": 0.8, "consecutive_frames": 3, "cooldown_seconds": 30,
+                                        "email_recipient": "a@example.test", "email_enabled": "on",
+                                        "email_snapshot": "on", "action": "test_email"})
+        self.assertTrue(DetectionSettings.current().email_enabled)
+        self.assertEqual(EmailLog.objects.filter(kind="test").count(), 2)
+
+    def test_camera_events_endpoint_for_live_list(self):
+        for _ in range(3):
+            ingest(self.camera, self.result)
+        data = self.client.get(f"/cameras/{self.camera.pk}/events/").json()
+        self.assertEqual(len(data["events"]), 1)
+        self.assertEqual(data["events"][0]["status"], "open")
+        self.client.force_login(self.caregiver)
+        self.assertEqual(self.client.get(f"/cameras/{self.camera.pk}/events/").status_code, 200)
+        self.assertEqual(self.client.get("/notifications/").context["email_logs"], None)  # staff only
 
     def test_evaluation_metrics_and_leakage_guard(self):
         rows = [
@@ -274,6 +367,7 @@ from django.core.cache import cache
 from .models import Audit, Profile, PasswordResetCode
 
 
+@SYNC_MAIL
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class Accounts(TestCase):
     PW = "Calm-River-2026"
@@ -350,6 +444,10 @@ class Accounts(TestCase):
         self.assertRedirects(r, "/login/")
         user.refresh_from_db()
         self.assertTrue(user.check_password("New-Garden-77"))
+        row = EmailLog.objects.get(kind="password_reset")  # logged, with the code masked
+        self.assertEqual((row.status, row.to, row.user), ("sent", "nurse@example.com", user))
+        self.assertNotIn(code, row.body_text)
+        self.assertIn("******", row.body_text)
         # A used code cannot be replayed.
         self.client.post("/password/forgot/", {"identifier": "nurse"})  # throttled: no new mail
         self.assertEqual(len(mail.outbox), 1)

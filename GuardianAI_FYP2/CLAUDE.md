@@ -10,6 +10,7 @@ Two front-ends exist:
 - **Django app** (this repo root): server-side detector, SQLite/PostgreSQL, roles, audit log.
 - **Static browser app** (`deploy/static_space/`): a standalone single-page copy with the detector running in the browser (ONNX Runtime Web), published to a public Hugging Face Space. Its data lives only in the visitor's browser.
 
+**Start each session by reading `docs/PROJECT_STATUS.md`** (current status, numbers to quote, open work, hand-off notes).
 More detail: `docs/BUSINESS_REQUIREMENTS.md`, `docs/TECHNICAL_OVERVIEW.md`, `docs/DATABASE.md`, `docs/KNOWN_ISSUES.md`.
 Pre-existing human docs (do not duplicate, keep in sync only if asked): `README.md`, `docs/ARCHITECTURE.md`, `docs/AI_HANDOFF.md`, `docs/ACCEPTANCE.md`, `docs/MODEL_CARD.md`, `training/README.md`, `ROADMAP_FYP.md`.
 
@@ -49,7 +50,7 @@ $env:DJANGO_DEBUG='1'; .venv\Scripts\python manage.py runserver 127.0.0.1:8000 -
 ```
 - `start.ps1` / `run.bat` do the same (and install `requirements-ai.txt` every run).
 - Camera worker: `manage.py camera_worker --camera <id> --fps 5` with `GUARDIAN_CAMERA_SOURCE` set.
-- Checks/tests: `manage.py check`; `manage.py test monitor` (36 tests; needs DB CREATEDB rights on PostgreSQL); `python -m unittest ai.test_tracking`; `ruff check .`
+- Checks/tests: `manage.py check`; `manage.py test monitor` (37 tests; needs DB CREATEDB rights on PostgreSQL); `python -m unittest ai.test_tracking`; `ruff check .`
 - Browser app tests: `node deploy/static_space/test_parity.mjs`, `test_browser.mjs` (parity with Python tracker/features).
 - Retrain model: `python -m training.extract_keypoints` then `python -m training.train_fallnet` (overwrites `weights/fallnet_v2.pt`; see rules).
 - Settings come from environment variables. `config/settings.py` auto-loads `.env` (no `.env` currently exists; `.env.example` documents keys).

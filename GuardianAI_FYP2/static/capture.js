@@ -108,7 +108,7 @@ window.GuardianCapture=(()=>{
   try{await video.play();}catch(e){stream.getTracks().forEach(t=>t.stop());throw e;}
   const overlay=o.canvas?new Overlay(o.canvas,video):null;
   const sender=createSender({video,overlay,frameUrl:`/cameras/${id}/frame/`,csrf:csrf(),
-   onResult:(r,fps)=>{if(r.event_ids?.length&&typeof toast==='function')toast('New incident recorded: #'+r.event_ids.join(', #'));o.onResult?.(r,fps);},
+   onResult:(r,fps)=>{if(r.event_ids?.length){if(window.GuardianAlarm)window.GuardianAlarm.raise(r.event_ids,{camera:document.querySelector(`[data-camera="${id}"] .camera-caption h3`)?.textContent});else if(typeof toast==='function')toast('New incident recorded: #'+r.event_ids.join(', #'));}o.onResult?.(r,fps);},
    onError:msg=>{stop(id);o.onError?.(msg);}});
   running.set(id,{stream,video,sender,overlay});store.set(id,o.device);sender.start();pill();
   return running.get(id);

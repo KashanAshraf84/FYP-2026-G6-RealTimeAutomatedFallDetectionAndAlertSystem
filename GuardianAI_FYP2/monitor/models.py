@@ -33,6 +33,9 @@ class DetectionSettings(models.Model):
     )
     email_enabled = models.BooleanField(default=False)
     email_recipient = models.EmailField(blank=True)
+    email_cc = models.CharField(max_length=500, blank=True)  # comma-separated
+    email_bcc = models.CharField(max_length=500, blank=True)  # comma-separated
+    email_snapshot = models.BooleanField(default=True)
 
     @classmethod
     def current(cls):
@@ -150,6 +153,64 @@ class PasswordResetCode(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     attempts = models.PositiveSmallIntegerField(default=0)
     used = models.BooleanField(default=False)
+
+
+class EmailLog(models.Model):
+    """
+    One outgoing e-mail (monitor/mailer.py). The row is saved first (status "queued", scheduled_at = now),
+    then sent. A failed send is retried up to max_retries times; the last error is kept.
+    Snapshot images are attached from memory only and never stored here; password-reset codes are masked.
+    """
+
+    MAX_RETRIES = 3
+    KINDS = [
+        ("fall_alert", "Fall alert"),
+        ("password_reset", "Password reset code"),
+        ("test", "Test e-mail"),
+    ]
+    STATES = [
+        ("queued", "Queued"),
+        ("sending", "Sending"),
+        ("retrying", "Waiting to retry"),
+        ("sent", "Sent"),
+        ("console", "Console only (not sent)"),
+        ("failed", "Failed"),
+    ]
+    kind = models.CharField(max_length=20, choices=KINDS, db_index=True)
+    status = models.CharField(max_length=12, choices=STATES, default="queued", db_index=True)
+    event = models.ForeignKey(
+        Event, null=True, blank=True, on_delete=models.SET_NULL, related_name="emails"
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    from_email = models.CharField(max_length=254)
+    to = models.TextField()  # comma-separated
+    cc = models.TextField(blank=True)
+    bcc = models.TextField(blank=True)
+    subject = models.CharField(max_length=255)
+    body_text = models.TextField()
+    body_html = models.TextField(blank=True)
+    attachments = models.CharField(max_length=255, blank=True)  # names and sizes only
+    backend = models.CharField(max_length=80, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    retry_count = models.PositiveSmallIntegerField(default=0)
+    max_retries = models.PositiveSmallIntegerField(default=MAX_RETRIES)
+    created_at = models.DateTimeField(auto_now_add=True)
+    scheduled_at = models.DateTimeField(db_index=True)
+    last_attempt_at = models.DateTimeField(null=True, blank=True)
+    next_retry_at = models.DateTimeField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    failed_at = models.DateTimeField(null=True, blank=True)
+    error_code = models.CharField(max_length=40, blank=True)
+    error_reason = models.CharField(max_length=255, blank=True)
+    error_message = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-scheduled_at", "-id"]
+
+    def __str__(self):
+        return f"#{self.pk} {self.kind} to {self.to} ({self.status})"
 
 
 class Audit(models.Model):

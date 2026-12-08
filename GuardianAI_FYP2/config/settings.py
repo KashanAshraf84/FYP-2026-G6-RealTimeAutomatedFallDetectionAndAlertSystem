@@ -120,7 +120,8 @@ AUTHENTICATION_BACKENDS = ["monitor.auth_backends.UsernameOrEmailBackend"]
 GUARDIAN_REGISTRATION_APPROVAL = os.environ.get("GUARDIAN_REGISTRATION_APPROVAL", "0") == "1"
 SESSION_COOKIE_AGE = 14 * 24 * 3600  # "Keep me signed in" lasts two weeks
 LANGUAGE_CODE = "en-gb"
-TIME_ZONE = "UTC"
+# Times in pages and alert e-mails are shown in this zone (stored in UTC). Pakistan by default.
+TIME_ZONE = os.environ.get("GUARDIAN_TIME_ZONE", "Asia/Karachi")
 USE_I18N = True
 USE_TZ = True
 STATIC_URL = "/static/"
@@ -136,13 +137,30 @@ X_FRAME_OPTIONS = "DENY"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 DATA_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
 DETECTOR_CLASS = os.environ.get("GUARDIAN_DETECTOR", "ai.adapters.TeamDetector")
-EMAIL_BACKEND = os.environ.get(
-    "EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"
-)
-EMAIL_HOST = os.environ.get("EMAIL_HOST", "localhost")
-EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
-EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "1") == "1"
+# E-mail. With EMAIL_HOST_USER + EMAIL_HOST_PASSWORD set (e.g. Gmail/Outlook app password in .env)
+# the SMTP backend is used automatically; otherwise mails are only printed in the server window.
 EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
-EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
-EMAIL_TIMEOUT = 10
-DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "guardian@localhost")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "").replace(" ", "")  # app passwords are shown with spaces
+EMAIL_BACKEND = os.environ.get(
+    "EMAIL_BACKEND",
+    "django.core.mail.backends.smtp.EmailBackend"
+    if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD
+    else "django.core.mail.backends.console.EmailBackend",
+)
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "smtp.gmail.com" if EMAIL_HOST_USER else "localhost")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "1" if EMAIL_PORT == 465 else "0") == "1"
+EMAIL_USE_TLS = not EMAIL_USE_SSL and os.environ.get("EMAIL_USE_TLS", "1") == "1"
+EMAIL_TIMEOUT = 15
+# Gmail/Outlook only accept the signed-in mailbox as sender, so default to it.
+DEFAULT_FROM_EMAIL = os.environ.get(
+    "DEFAULT_FROM_EMAIL", f"GuardianAI <{EMAIL_HOST_USER}>" if EMAIL_HOST_USER else "guardian@localhost"
+)
+# Outgoing mail is logged in monitor.EmailLog first, then sent; failures are retried after these delays (s).
+GUARDIAN_EMAIL_ASYNC = os.environ.get("GUARDIAN_EMAIL_ASYNC", "1") == "1"
+GUARDIAN_EMAIL_RETRY_DELAYS = [
+    int(x) for x in os.environ.get("GUARDIAN_EMAIL_RETRY_DELAYS", "15,30,60").split(",") if x.strip()
+]
+GUARDIAN_EMAIL_MAX_RETRIES = 3
+# Address used for "Review incident" links in alert e-mails sent by the camera worker (browser frames use the request host).
+GUARDIAN_SITE_URL = os.environ.get("GUARDIAN_SITE_URL", "http://127.0.0.1:8000").rstrip("/")

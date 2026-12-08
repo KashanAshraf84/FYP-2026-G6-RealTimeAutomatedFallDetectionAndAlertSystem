@@ -10,6 +10,7 @@ Roles (monitor.models.Profile):
 
 import hashlib
 import hmac
+import logging
 import secrets
 from datetime import timedelta
 from functools import wraps
@@ -21,7 +22,6 @@ from django.contrib.auth import authenticate, get_user_model, login, password_va
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
 from django.core.cache import cache
-from django.core.mail import send_mail
 from django.db import transaction
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -30,9 +30,11 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from . import mailer
 from .auth_backends import find_user
 from .models import Audit, PasswordResetCode, Profile, role_of
 
+log = logging.getLogger(__name__)
 User = get_user_model()
 LOCKOUT_ATTEMPTS = 5
 LOCKOUT_SECONDS = 15 * 60
@@ -55,7 +57,7 @@ def admin_required(view):
 
 
 def email_is_console():
-    return settings.EMAIL_BACKEND.endswith(("console.EmailBackend", "locmem.EmailBackend"))
+    return mailer.is_console()
 
 
 def client_ip(request):
@@ -239,19 +241,40 @@ def _hash_code(user, code):
     return hmac.new(settings.SECRET_KEY.encode(), f"{user.pk}:{code}".encode(), hashlib.sha256).hexdigest()
 
 
+class EmailNotSent(Exception):
+    """The first send attempt failed; `row` is the EmailLog (retries continue in the background)."""
+
+    def __init__(self, row):
+        super().__init__(row.error_reason)
+        self.row = row
+
+
 def send_reset_code(user, request=None):
-    """Create a new code for `user` (invalidating older ones) and e-mail it. Returns True if sent."""
+    """
+    Create a new code for `user` (invalidating older ones), log the e-mail in EmailLog (code masked) and
+    send it. Returns the EmailLog row; raises EmailNotSent if the first attempt failed.
+    """
     code = f"{secrets.randbelow(10**6):06d}"
     PasswordResetCode.objects.filter(user=user, used=False).update(used=True)
     PasswordResetCode.objects.create(user=user, code_hash=_hash_code(user, code))
-    send_mail(
-        "GuardianAI password reset code",
-        f"Hello {user.username},\n\nYour GuardianAI password reset code is: {code}\n\n"
-        f"It expires in {PasswordResetCode.LIFETIME_MINUTES} minutes. If you did not ask for it, ignore this e-mail; "
-        "your password stays the same.\n\nGuardianAI",
-        settings.DEFAULT_FROM_EMAIL, [user.email],
+    body = (f"Hello {user.username},\n\nYour GuardianAI password reset code is: {{code}}\n\n"
+            f"It expires in {PasswordResetCode.LIFETIME_MINUTES} minutes. If you did not ask for it, ignore this e-mail; "
+            "your password stays the same.\n\nGuardianAI")
+    row, msg = mailer.queue(
+        kind="password_reset", subject="GuardianAI password reset code", text=body.format(code=code),
+        stored_text=body.format(code="******"), to=[user.email], user=user,
     )
-    return True
+    row = mailer.send(row, msg, wait_first=True)
+    if row.status in ("retrying", "failed"):
+        raise EmailNotSent(row)
+    return row
+
+
+def mail_failure_message(exc):
+    if isinstance(exc, EmailNotSent):
+        retry = " GuardianAI will retry it automatically." if exc.row.status == "retrying" else ""
+        return f"The e-mail could not be sent yet: {exc.row.error_reason}{retry}"
+    return "The e-mail could not be sent. Check the server's e-mail settings or ask an administrator."
 
 
 def forgot_password(request):
@@ -264,8 +287,9 @@ def forgot_password(request):
             try:
                 send_reset_code(user, request)
                 audit(user, "password_reset_requested", f"Code e-mailed to {user.username}")
-            except Exception:
-                messages.error(request, "The e-mail could not be sent. Check the server's e-mail settings or ask an administrator.")
+            except Exception as exc:
+                log.exception("Password reset e-mail for %s failed", user.username)
+                messages.error(request, mail_failure_message(exc))
                 return redirect("forgot_password")
             cache.set(throttle, 1, CODE_RESEND_SECONDS)
         request.session["reset_identifier"] = identifier
@@ -398,8 +422,9 @@ def user_update(request, pk):
                 send_reset_code(target)
                 audit(request.user, "password_reset_sent", f"Reset code e-mailed to {target.username}")
                 messages.success(request, f"Reset code e-mailed to {target.email}.")
-            except Exception:
-                messages.error(request, "The e-mail could not be sent. Check the server's e-mail settings.")
+            except Exception as exc:
+                log.exception("Reset code e-mail for %s failed", target.username)
+                messages.error(request, mail_failure_message(exc))
     elif action == "delete":
         if is_self or last_admin:
             messages.error(request, "You cannot delete your own account or the last Administrator.")
