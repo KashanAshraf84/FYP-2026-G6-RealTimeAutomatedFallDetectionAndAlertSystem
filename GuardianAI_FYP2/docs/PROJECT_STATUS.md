@@ -11,8 +11,7 @@
   A browser copy runs on the Hugging Face Space (ONNX Runtime Web).
 - **Alerts today:** dashboard record + on-screen toast + buzzer sound (any open page), optional browser notification,
   optional **e-mail with snapshot** (real Gmail sending works on the office PC since 2026-12-08).
-- **Everything is pushed:** GitHub commit `272c70a` (2026-12-08) and the live Space (2026-12-08). Docs updated after that push
-  (this file, README, KNOWN_ISSUES, TECHNICAL_OVERVIEW, ARCHITECTURE, BUSINESS_REQUIREMENTS, CLAUDE.md) are not on GitHub yet.
+- **Everything is pushed:** GitHub commits `272c70a` (code) and `cb83fd2` (docs) on 2026-12-08, and the live Space (2026-12-08).
 
 ## Numbers to quote (leave-one-subject-out, GMDCSA-24, 160 clips, 5 FPS)
 | Measure | Result |
@@ -84,9 +83,8 @@ From weekly log 07 (due 2026-12-10):
 
 Added 2026-12-08:
 6. Confirm one real fall e-mail with snapshot arrives (upload video → fall → inbox/spam; check Notifications > e-mail log).
-7. Push the docs updated after commit `272c70a` to GitHub.
-8. Hospital pilot: decide whether snapshots of patients may be e-mailed through Gmail at all (privacy approval); see KNOWN_ISSUES S10.
-9. Bring `docs/ACCEPTANCE.md` (September, 18 tests) up to date if the panel needs it.
+7. Hospital pilot: decide whether snapshots of patients may be e-mailed through Gmail at all (privacy approval); see KNOWN_ISSUES S10.
+8. Bring `docs/ACCEPTANCE.md` (September, 18 tests) up to date if the panel needs it.
 
 ## Known failure groups (model)
 Falls onto or off a bed (6 misses), fall from the first frame (2), low light (1), clip ends too early (1);
