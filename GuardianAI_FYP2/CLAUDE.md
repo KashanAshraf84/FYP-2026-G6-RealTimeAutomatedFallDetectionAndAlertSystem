@@ -25,8 +25,8 @@ Pre-existing human docs (do not duplicate, keep in sync only if asked): `README.
 ## Folder structure
 ```
 config/            Django settings, root URLs, WSGI
-monitor/           Main app: models, views, accounts (auth/users), services (alert logic), forms, tests, migrations
-  management/commands/  camera_worker.py (USB/RTSP/file), seed_demo.py
+monitor/           Main app: models, views, accounts (auth/users), services (alert logic + alert e-mail), mailer (EmailLog, retries), forms, tests, migrations
+  management/commands/  camera_worker.py (USB/RTSP/file), seed_demo.py, send_pending_emails.py
 ai/                Detector contract, runtime (lazy load, validate, pacing), adapters, tracking, pose backends, fallnet, evaluate
 training/          FallNet v2 pipeline (extract_keypoints, gmdcsa, windows, train_fallnet) + results/
 templates/ static/ Django HTML templates and CSS/JS
@@ -53,7 +53,9 @@ $env:DJANGO_DEBUG='1'; .venv\Scripts\python manage.py runserver 127.0.0.1:8000 -
 - Checks/tests: `manage.py check`; `manage.py test monitor` (37 tests; needs DB CREATEDB rights on PostgreSQL); `python -m unittest ai.test_tracking`; `ruff check .`
 - Browser app tests: `node deploy/static_space/test_parity.mjs`, `test_browser.mjs` (parity with Python tracker/features).
 - Retrain model: `python -m training.extract_keypoints` then `python -m training.train_fallnet` (overwrites `weights/fallnet_v2.pt`; see rules).
-- Settings come from environment variables. `config/settings.py` auto-loads `.env` (no `.env` currently exists; `.env.example` documents keys).
+- Settings come from environment variables. `config/settings.py` auto-loads `.env` (it exists on the office PC with DB + Gmail SMTP keys; never read it). `.env.example` documents keys.
+- Real e-mail / live publish setup for the user: `FINISH_SETUP.bat` (hidden prompts / clipboard; tests SMTP login). Publish: `deploy/publish_static.py` with `HF_TOKEN`.
+- GitHub push: no git repo here; copy into the clone `..\FYP-2026-G6-github\GuardianAI_FYP2` and push from there (steps in `docs/PROJECT_STATUS.md`). Git: `%LOCALAPPDATA%\Programs\Git\cmd\git.exe`.
 
 ## Coding conventions (observed)
 - Python: PEP 8-style, Black-like formatting in `monitor/` and `ai/` (ruff F checks pass), double quotes, type hints sparse.
@@ -76,4 +78,5 @@ $env:DJANGO_DEBUG='1'; .venv\Scripts\python manage.py runserver 127.0.0.1:8000 -
 9. Keep the Django app and `deploy/static_space/` behaviour in step (alert rule: fall score >= 0.80 on 3 consecutive frames, 30 s cooldown) when changing either; run the parity test.
 10. Ask the user (AskUserQuestion) when requirements, data ownership, or deployment targets are unclear. Do not assume.
 11. Windows + PowerShell environment: use `;` not `&&`, `.venv\Scripts\python` for Python.
-12. No git repository exists in this folder: before any large edit, tell the user and suggest a backup/`git init`.
+12. No git repository exists in this folder: before any large edit, tell the user and suggest a backup (or rely on the GitHub clone's last commit).
+13. Do not push to GitHub or publish without the user asking in that conversation; never push `.env`, `instance/`, `demo_media/` or credentials.

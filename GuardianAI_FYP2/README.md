@@ -59,7 +59,8 @@ The tables are `auth_user`, `monitor_profile`, `monitor_camera`, `monitor_event`
   | Caregiver | Monitor wall, review incidents, reports |
 
 - **Sign in** with username **or** e-mail; "Keep me signed in" lasts 14 days. Five wrong passwords lock that account on that computer for 15 minutes.
-- **Forgot password:** enter username or e-mail; a 6-digit code goes to the account's e-mail (valid 15 minutes, 5 tries). With the default console e-mail backend the code is printed in the server window; configure Gmail/SMTP in `.env` (see `.env.example`) to send real e-mails.
+- **Forgot password:** enter username or e-mail; a 6-digit code goes to the account's e-mail (valid 15 minutes, 5 tries) and is typed into six boxes (pasting the whole code works). Without e-mail settings the code is printed in the server window.
+- **Real e-mail:** put `EMAIL_HOST_USER` and `EMAIL_HOST_PASSWORD` (a Gmail app password, ideally of a separate project account) in `.env` and restart; SMTP is then used automatically. Or double-click `FINISH_SETUP.bat`, which asks for both in hidden prompts, tests the login and writes `.env`. Settings shows **REAL E-MAIL** or **CONSOLE ONLY**.
 - **My account:** change e-mail and password. Set `GUARDIAN_REGISTRATION_APPROVAL=1` to require an Administrator to activate new sign-ups. All account changes go to the audit log.
 
 ## Try the working flows
@@ -73,7 +74,9 @@ The tables are `auth_user`, `monitor_profile`, `monitor_camera`, `monitor_event`
    **Close-up view:** a person cut off by the bottom of the frame with knees and ankles out of view is labelled `PARTIAL VIEW` and cannot raise an alert, because the model needs the whole body. Stand 2-3 m from the camera.
 5. Click **Create demo incident** to exercise the review workflow without a model. Demo incidents are labelled, excluded from reports, and never emailed.
 6. Open **Event history**, review the event, change it to Acknowledged / Resolved / False alarm, and save notes. Filter records and export CSV.
-7. **Settings** controls the real confidence gate, consecutive-frame confirmation and per-camera/per-person cooldown. **Reports** counts stored real incidents by local calendar date.
+7. **Settings** controls the real confidence gate, consecutive-frame confirmation and per-camera/per-person cooldown. **Reports** counts stored real incidents by local calendar date (time zone `GUARDIAN_TIME_ZONE`, default Asia/Karachi).
+   **Fall alert e-mail** (off by default): tick "Send fall alerts by e-mail", fill To (and optional Cc/Bcc), keep "Attach snapshot", then **Save settings** or **Save & send test e-mail**. Each confirmed fall then e-mails the time, camera, location, person, score, a review link and a snapshot with the person boxed. Every e-mail is first saved in the e-mail log (Notifications page, staff only) and retried 3 times on failure.
+   **Alarm:** a new alert sounds a buzzer and shows a toast on any open page. The 🔔 button in the top bar turns the sound on/off for that computer; browsers allow sound only after one click on the page. The ☰ button collapses the sidebar.
 8. Use `/admin/` with your superuser account to create caregiver accounts. Non-staff users can view/review; staff can also change cameras/settings and send frames. User provisioning remains a superuser responsibility.
 
 ## Live browser workspace
@@ -89,7 +92,7 @@ The tables are `auth_user`, `monitor_profile`, `monitor_camera`, `monitor_event`
 - Independent server worker for USB/RTSP/file sources.
 - Typed, validated model adapter interface and separate AI module.
 - Persistent fall incidents, evidence JSON, human review, filtered CSV export, audit records.
-- Dashboard notifications, opt-in browser notifications while a page is open, optional SMTP submission logging.
+- Dashboard notifications, alarm buzzer and toast while a page is open, opt-in browser notifications, optional fall alert e-mail with snapshot (To/Cc/Bcc), e-mail log with 3 retries and error reasons.
 - Sequence-level evaluation utility with confusion matrix and per-class precision/recall/F1.
 - Automated tests and detailed AI integration guide.
 
@@ -98,7 +101,8 @@ The tables are `auth_user`, `monitor_profile`, `monitor_camera`, `monitor_event`
 ```text
 config/                     Django configuration, URLs, WSGI
 monitor/models.py           Cameras, events, delivery records, settings, track state
-monitor/services.py         Fall confirmation, cooldown, notifications
+monitor/services.py         Fall confirmation, cooldown, notifications, alert e-mail content and snapshot
+monitor/mailer.py           E-mail log: save first, send, retry 3 times, error codes
 monitor/views.py            Pages and authenticated endpoints
 monitor/forms.py            Server-side validation
 monitor/migrations/         Versioned database schema
@@ -126,7 +130,7 @@ For the exact tested core dependency set, install `requirements-lock.txt` instea
 .venv\Scripts\python manage.py check
 .venv\Scripts\python manage.py test monitor
 .venv\Scripts\python -m unittest ai.test_tracking
-.venv\Scripts\python -m ai.evaluatedata/example_predictions.csv --outputinstance/example-metrics.json
+.venv\Scripts\python -m ai.evaluate data/example_predictions.csv --output instance/example-metrics.json
 ```
 
 The example CSV is invented solely to show the evaluation format. Its metrics are **not GuardianAI performance**.
@@ -140,7 +144,7 @@ This is a local FYP development handoff, not a deployment certified for unattend
 - The wall displays telemetry, not a multi-camera video mosaic. Browser video appears on its source page; RTSP worker video is not streamed back to the browser.
 - Raw frames are not retained. Face blurring, evidence clips and retention controls are therefore not offered as pretend-working settings.
 - Warnings appear as model telemetry; the current service persists confirmed fall alerts only.
-- SMTP is off by default; console output is explicitly labelled `console_only`. SMTP success means submitted, not delivered. SMS, GPIO buzzers, escalation and background mobile push remain future work.
+- Fall e-mail is off by default; without SMTP settings mail is only printed (`console_only`). "Sent" means accepted by the mail server, not delivered. E-mailed snapshots show people: get approval before using it with patients. SMS, hardware (GPIO) buzzers, escalation and background mobile push remain future work; the buzzer is a browser sound and needs an open page.
 - SQLite and in-process inference target a small local demo. Run one producer per camera. Do not scale to multiple web/worker processes per source without centralizing tracker state and job ownership. See architecture notes.
 
 Before sharing, send the clean ZIP or source folder excluding `.venv`, `instance`, private datasets, credentials and unapproved recordings. The supplied ZIP already excludes local test data.

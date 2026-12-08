@@ -30,7 +30,7 @@ The ROADMAP's targets (>=92% F1, <=50 ms/frame, AUC >= 0.95) are goals, not achi
 3. **Live monitor wall**: per-camera status (offline after 10 s without frames), person boxes with IDs (P1, P2…), NORMAL / WARNING / FALL / WARMING UP / PARTIAL VIEW, snapshot previews, open-alert panel. Polls every 3 s.
 4. **AI detection**: YOLOv8-Pose + tracker + FallNet v2; evidence (probabilities, trunk angle, velocities) stored with each incident.
 5. **Incident workflow**: Event list with filters/search/paging; review states Open -> Acknowledged -> Resolved / False alarm, with notes; CSV export (formula-injection safe).
-6. **Notifications**: dashboard record always; optional e-mail (SMTP) to one configured recipient; opt-in browser notifications. Demo incidents never e-mail.
+6. **Notifications**: dashboard record always; buzzer sound + toast on any open page (bell toggle); opt-in browser notifications; optional fall e-mail (off by default) to To/Cc/Bcc with time, camera, location, person, score, review link and snapshot. Every e-mail is logged before sending and retried 3 times. Demo incidents never e-mail.
 7. **Reports**: real incidents per day over 1/7/30 days, false-alarm and resolved counts, per-camera counts.
 8. **Settings**: confidence gate (0.5–1.0), consecutive frames (1–15), cooldown (1–600 s), e-mail on/off and recipient.
 9. **Audit log**: camera/settings edits, demo creation, reviews, account events (viewable in Django admin).
@@ -57,7 +57,7 @@ The ROADMAP's targets (>=92% F1, <=50 ms/frame, AUC >= 0.95) are goals, not achi
 **Password reset**: request code (throttled 60 s) -> e-mail -> enter code + new password.
 
 ## 6. Out of scope / not implemented (per code and docs)
-SMS, buzzer/GPIO, background mobile push, escalation, evidence video clips, face blurring, retention controls, RTSP video streamed to browser, auto-reconnect and supervision of workers, bed/sofa exclusion zones, post-fall immobility check (roadmap items).
+SMS, hardware buzzer/GPIO, background mobile push, escalation, evidence video clips, face blurring, retention controls, RTSP video streamed to browser, auto-reconnect and supervision of workers, bed/sofa exclusion zones, post-fall immobility check (roadmap items).
 
 ## 7. Open business questions (unconfirmed)
 - Real hospital target, number of cameras/wards, legal/privacy approval (consent, retention, location of data).

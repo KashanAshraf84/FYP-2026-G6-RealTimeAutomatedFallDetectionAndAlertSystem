@@ -54,21 +54,20 @@ The database is SQLite by default and PostgreSQL when `GUARDIAN_DB=postgres` (RE
 
 ## Email
 
-The console backend and disabled email are defaults. Enabling email in Settings with the console backend produces `console_only`, not a delivered claim. To submit SMTP mail, set server environment variables:
+*(Updated 2026-12-07/08.)* Fall e-mail is off by default. Without SMTP credentials the console backend is used and mail is recorded as `console_only`. To send real mail, add to `.env` (or run `FINISH_SETUP.bat`):
 
-```powershell
-$env:EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend'
-$env:EMAIL_HOST='your-smtp-host'
-$env:EMAIL_PORT='587'
-$env:EMAIL_USE_TLS='1'
-$env:EMAIL_HOST_USER='your-username'
-$env:EMAIL_HOST_PASSWORD='your-app-password'
-$env:DEFAULT_FROM_EMAIL='your-approved-sender'
+```
+EMAIL_HOST_USER=project-account@gmail.com
+EMAIL_HOST_PASSWORD=<16-character app password>
 ```
 
-Restart the application and worker. Set an approved recipient and enable email in Settings. Real confirmed falls then attempt SMTP; demos never do. A transport exception records `failed` while keeping the incident. A successful SMTP call records `submitted`, because it cannot prove recipient delivery. Current delivery is synchronous, can add up to the configured 10-second network timeout, and has no retry queue. Move it to a durable background queue before higher-throughput operation. No external messages were sent during project verification.
+The SMTP backend, smtp.gmail.com:587 with TLS and the sender are then chosen automatically (`EMAIL_HOST=smtp.office365.com` for Outlook; port 465 switches to SSL). Optional overrides: `EMAIL_BACKEND`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_USE_SSL`, `DEFAULT_FROM_EMAIL`. Restart the server.
 
-Browser notifications are opt-in on that browser and only run while a signed-in page stays open. Polling considers the latest six open incidents; bursts, immediate review in another session or suspended tabs can miss browser notices. The persistent event log is authoritative. SMS, GPIO buzzer, background web push and escalation are not implemented.
+Delivery path (`monitor/mailer.py`): every mail (fall alert, reset code, test) is first saved as an `EmailLog` row (`queued`, `scheduled_at`), then sent from a background thread so frames are never delayed. A failure sets `retrying` with `next_retry_at`; after 3 retries (15/30/60 s, `GUARDIAN_EMAIL_RETRY_DELAYS`) the row becomes `failed` with `error_code`, a plain-language `error_reason` and the raw `error_message`. For fall alerts a `Delivery` row records the final outcome (`submitted`, `console_only` or `failed`). "Sent"/`submitted` means the mail server accepted it, not that it was delivered. Retries pending when the server stops can be resumed with `manage.py send_pending_emails` (the snapshot is not kept, so it is dropped). Staff see the log on Notifications.
+
+Fall e-mail content: local time, camera and CAM id, location, person ID, score and the alert rule, incident link (`GUARDIAN_SITE_URL` for the server worker), model version and an in-memory snapshot with the person boxed. Settings has To/Cc/Bcc, "Attach snapshot" and "Save & send test e-mail". Demo incidents never e-mail.
+
+In-browser alarm: every new alert sounds a Web Audio buzzer and shows a toast on any open page, once per alert per tab; the 🔔 bell toggles sound per device (browsers need one click first). Browser notifications are opt-in and also only run while a signed-in page stays open. Polling considers the latest six open incidents; bursts, immediate review in another session or suspended tabs can miss browser notices. The persistent event log is authoritative. SMS, hardware (GPIO) buzzer, background web push and escalation are not implemented.
 
 ## Local development and future deployment
 

@@ -1,14 +1,18 @@
 # Project Status — GuardianAI (FYP-2026-G6)
 
-*Session hand-off file. Read this first in a new session, then `CLAUDE.md`. Last updated: 2026-12-07.*
+*Session hand-off file. Read this first in a new session, then `CLAUDE.md`. Last updated: 2026-12-08.*
 
 ## Where things stand
 - **Phase:** FYP-II, Fall 2026, Sohail University (SoCIS). Supervisor Sir Fida Hussain; co-supervisor Miss Madeeha Zaidi.
 - **Team:** Kashan M. Ashraf (group lead; video processing + development), Umer Ahmed (AI model + testing), Imran Arain (UI design, SRS/SDS).
-- **Next milestone:** FYP-II presentation on **2026-12-04**. The next supervisor meeting is 2026-12-11 (log 08).
-- **Built:** Django web app (monitor wall, cameras, incident review, reports, settings, roles, audit) and the AI pipeline
+- **Done:** FYP-II mid presentation on 2026-12-04. **Next:** supervisor meeting 2026-12-11 (weekly log 08); log-07 tasks due 2026-12-10.
+- **Built:** Django web app (monitor wall, cameras, incident review, reports, settings, roles, audit, e-mail log) and the AI pipeline
   YOLOv8n-Pose → multi-person tracker → FallNet v2 CNN-LSTM; alert = fall score ≥ 0.80 on 3 frames, 30 s cooldown.
   A browser copy runs on the Hugging Face Space (ONNX Runtime Web).
+- **Alerts today:** dashboard record + on-screen toast + buzzer sound (any open page), optional browser notification,
+  optional **e-mail with snapshot** (real Gmail sending works on the office PC since 2026-12-08).
+- **Everything is pushed:** GitHub commit `272c70a` (2026-12-08) and the live Space (2026-12-08). Docs updated after that push
+  (this file, README, KNOWN_ISSUES, TECHNICAL_OVERVIEW, ARCHITECTURE, BUSINESS_REQUIREMENTS, CLAUDE.md) are not on GitHub yet.
 
 ## Numbers to quote (leave-one-subject-out, GMDCSA-24, 160 clips, 5 FPS)
 | Measure | Result |
@@ -18,23 +22,73 @@
 | Alert delay after fall start | median 1.71 s, 90th percentile 2.38 s (1.36 s at 15 FPS) |
 | Pose speed | 21 ms/frame OpenVINO (Intel UHD), 52 ms PyTorch CPU; classifier 2.8 ms |
 | Load | 4 webcams at ~4.2 analysed frames/s each |
-| Tests | 37 Django + 10 tracker tests pass (33 before 2026-12-07); 15 manual cases pass |
+| Tests | 37 Django + 10 tracker tests pass (2026-12-08, SQLite); 15 manual cases pass |
 
-Do not quote any other accuracy figure. See `docs/MODEL_CARD.md` and `training/results/`.
+Do not quote any other accuracy figure. See `docs/MODEL_CARD.md` and `training/results/`. The model has **not** changed since
+the presentation; all December work is in the app around it.
 
 ## Links
 - Code: https://github.com/KashanAshraf84/FYP-2026-G6-RealTimeAutomatedFallDetectionAndAlertSystem (folder `GuardianAI_FYP2/`)
 - Live browser app: https://kashan84-guardianai-fyp2.static.hf.space/index.html (demo accounts in `README.md`)
 - Weekly logs 01–07 and the proposal are kept outside the repo (on the team lead's PC).
 
-## Open work (from weekly log 07, due 2026-12-10)
+## Progress timeline (FYP-II)
+| Date | Progress |
+|---|---|
+| Sep 2026 | Django app skeleton, roles, camera/incident workflow, detector contract, 18 tests (`docs/ACCEPTANCE.md`). |
+| Oct–Nov 2026 | FallNet v2 trained on GMDCSA-24 (LOSO, 160 clips); multi-person tracker; OpenVINO/DirectML pose backends; browser app on HF Space (2026-11-13); PostgreSQL option; accounts (lockout, reset codes, user admin). |
+| 2026-12-03 | Live URL checked on the office PC; PostgreSQL set up (port 5432) with 4 real incidents from replayed clips; GitHub root README updated for FYP-II. |
+| 2026-12-04 | **FYP-II mid presentation** (live URL demo). |
+| 2026-12-07 | E-mail log + retries, fall alert e-mail with snapshot, buzzer + bell, live incident list on the camera page, collapsible sidebar, local time zone. Migration 0003 applied. |
+| 2026-12-08 | Real Gmail sending set up; six-box reset code; Settings save/test fix; browser app published; Git installed; pushed to GitHub. |
+
+## What changed on 2026-12-07 / 12-08 (details)
+- **E-mail log** (table `monitor_emaillog`, migration `0003_email_log`, code `monitor/mailer.py`): every mail (fall alert, reset code,
+  test) is saved first (queued, scheduled_at), then sent; a failure is retried 3 times (15/30/60 s), then marked `failed` with
+  error_code, error_reason (plain language) and error_message. Staff see it on **Notifications** (also in Django admin).
+  Reset codes are masked (`******`) in the log; snapshots are never stored. Leftover retries after a restart: `manage.py send_pending_emails`.
+- **SMTP setup:** the app switches to real SMTP automatically when `EMAIL_HOST_USER` + `EMAIL_HOST_PASSWORD` are in `.env`
+  (Gmail default smtp.gmail.com:587 TLS; port 465 = SSL; sender = that mailbox). The office PC uses a **dedicated project Gmail**
+  (not a personal account). Earlier "e-mail not sending" was simply console mode (no credentials). Settings shows REAL E-MAIL / CONSOLE ONLY.
+- **Fall alert e-mail:** Settings > "Send fall alerts by e-mail" (off by default; **turned ON on the office Postgres 2026-12-08**),
+  To + Cc + Bcc, "Attach snapshot". Content: local time, camera + CAM id, location, person ID, score + alert rule, incident number
+  and review link, model version, snapshot with the person boxed in red (rendered in memory). Demo incidents never e-mail.
+  Sent in a background thread, so SMTP does not stall frames.
+- **Settings fix (12-08):** "Send test e-mail" used to be a separate form, so ticking the e-mail box and pressing it never saved the tick.
+  Now the button is **"Save & send test e-mail"** (saves first) and the panel shows "Fall alerts by e-mail: ON/OFF".
+- **Alarm:** Web Audio buzzer (~6 s) + toast on every new alert, on any page, once per alert per tab. 🔔 bell in the top bar turns it
+  on/off per device (pulses until the browser allows sound; one click on the page is needed). Clicking the toast silences it.
+  There was no buzzer in the code before this.
+- **Camera page:** "Recent incidents" refreshes live (`/cameras/<id>/events/`, every 3 s and immediately on a new alert).
+- **Sidebar:** ☰ button collapses it to an icon rail (remembered per device). Django app and browser app.
+- **Password reset:** the 6-digit code is entered in six boxes (`static/otp-input.js`; auto-advance, backspace, paste of the whole code).
+  The hidden real field keeps the server unchanged. The browser app has no reset-code screen (its accounts are local).
+- **Time zone:** `GUARDIAN_TIME_ZONE`, default `Asia/Karachi` (was UTC, so server-rendered times were 5 h off).
+- **Helper:** `FINISH_SETUP.bat` → `deploy/finish_setup.py`: asks for the Gmail address + app password (tests the login, writes only
+  those two keys to `.env`) and an HF write token (used once to publish, not saved). Secrets can be copied and then read from the
+  clipboard (pasting into hidden prompts did not work).
+- **Browser app:** same buzzer, bell and sidebar toggle; published 2026-12-08 (live `app.js` verified identical to local).
+  `test_parity.mjs` / `test_browser.mjs` could not run on the office PC (`onnxruntime-node` missing); tracker/feature files were not touched.
+- **Verified:** `manage.py check`; 37 + 10 tests on SQLite; headless Chrome checks of the live list, alarm, sidebar, Settings,
+  Notifications and six-box code; real Gmail login + test e-mail + reset-code e-mails sent (EmailLog rows 1–3 `sent`).
+  The user confirmed buzzer and notification work on a fall from an uploaded video. A fall e-mail with snapshot still needs one
+  confirmed real run after the Settings fix.
+
+## Open work
+From weekly log 07 (due 2026-12-10):
 1. Post-fall immobility check (cuts push-up and bed false alarms); retest on all 160 clips.
 2. Stricter new-ID rule for objects (ghost box on hanging clothes, clip S2 ADL-05, browser build).
 3. Threaded RTSP reader with auto-reconnect; test with an IP camera (none available yet).
-4. ERD in the SDS (Imran).
+4. ERD in the SDS (Imran) — now also include the `monitor_emaillog` table.
 5. Before any final/public demo: `DJANGO_DEBUG=0`, `GUARDIAN_REGISTRATION_APPROVAL=1`, new secret key, demo passwords not reused.
 
-## Known failure groups
+Added 2026-12-08:
+6. Confirm one real fall e-mail with snapshot arrives (upload video → fall → inbox/spam; check Notifications > e-mail log).
+7. Push the docs updated after commit `272c70a` to GitHub.
+8. Hospital pilot: decide whether snapshots of patients may be e-mailed through Gmail at all (privacy approval); see KNOWN_ISSUES S10.
+9. Bring `docs/ACCEPTANCE.md` (September, 18 tests) up to date if the panel needs it.
+
+## Known failure groups (model)
 Falls onto or off a bed (6 misses), fall from the first frame (2), low light (1), clip ends too early (1);
 false alarms from lying down quickly or push-ups (7 ADL clips).
 
@@ -46,67 +100,36 @@ These clips were AI-generated (Google Flow) and played through the local Django 
 - Planned fix: record real local salah and sleep clips, label them normal, and retrain as a new model version (update MODEL_CARD).
   Add bed zones and a post-fall check.
 
-## Changes on 2026-12-07 (after the 12-04 presentation; Django app only)
-Backup of every file before the change: `FYP-2\backup_before_alert_changes_2026-12-07\` (outside the repo).
-- **E-mail diagnosis:** on the office PC the app ran in *console* mode: `.env` has no `EMAIL_HOST_USER`/`EMAIL_HOST_PASSWORD`,
-  so no real mail could leave. smtp.gmail.com:587/465 and smtp.office365.com:587 are reachable from the hospital network.
-  Fix for the user: add the two lines from `.env.example` (Gmail app password) and restart. SMTP is now chosen automatically
-  when both are set; sender defaults to the signed-in mailbox (Outlook rejects other senders); port 465 = SSL.
-- **E-mail log (new table `monitor_emaillog`, migration `0003_email_log`):** every mail (fall alert, reset code, test) is saved
-  first (queued, scheduled_at), then sent; failures retried 3 times (15/30/60 s), then `failed` with error_code / error_reason /
-  error_message. Shown to staff on Notifications; also in Django admin. Reset codes are masked in the log; snapshots never stored.
-  Code: `monitor/mailer.py`; leftover retries after a restart: `manage.py send_pending_emails`.
-- **Fall alert e-mail:** Settings > "Send fall alerts by e-mail" (still **off by default**), To + Cc + Bcc, "Attach snapshot" (on).
-  HTML + text: time (local), camera, CAM id, location, person ID, model score + alert rule, incident link, model version,
-  snapshot with the person boxed in red (from memory). Demo incidents never e-mail. "Send test e-mail" button in Settings.
-  Sending runs in a background thread, so SMTP no longer stalls the camera pipeline (KNOWN_ISSUES F4).
-- **Camera page:** "Recent incidents" now refreshes live (`/cameras/<id>/events/`, every 3 s and at once on a new alert).
-- **Alarm sound:** Web Audio buzzer (~6 s) + toast on every new alert, on any page, once per alert per tab. Bell button in the top bar
-  turns it on/off per device; it pulses if the browser still needs one click before allowing sound. Click the toast to silence.
-  (There was no buzzer in code before; the earlier "sound" was likely the Windows notification sound.)
-- **Sidebar:** ☰ button in the top bar collapses it to an icon rail (remembered per device).
-- **Time zone:** `TIME_ZONE` now `GUARDIAN_TIME_ZONE`, default `Asia/Karachi` (was UTC, so server-rendered times were 5 h off).
-- Verified: `manage.py check`, 37 + 10 tests on SQLite, headless Chrome UI check on a throwaway SQLite DB (live list, alarm toast,
-  sidebar, Settings, Notifications, no JS errors). Not verified: a real SMTP send (no credentials on this PC), audio heard by a person.
-- **Browser app (`deploy/static_space/app.js`, local only):** same buzzer + bell + ☰ sidebar toggle added (user approved "add and publish");
-  `app.css` re-synced from `static/app.css`. Checked in headless Chrome from a local server (no JS errors). Tracker/feature files untouched;
-  `test_parity.mjs`/`test_browser.mjs` could not run here (`onnxruntime-node` not installed on this PC). The original `app.js` had no
-  local backup, but the live Space still holds it (byte-identical as of 12-03).
-  **NOT YET PUBLISHED:** no HF token on this PC. The user runs: `$env:HF_TOKEN='<new write token>'; .venv\Scripts\python deploy\publish_static.py`
-  (the live URL keeps the old version until then; e-mail does not exist in the browser app by design).
-- **2026-12-08 helper:** `FINISH_SETUP.bat` (root) → `deploy/finish_setup.py` asks in hidden prompts for the Gmail address +
-  app password (tests the SMTP login, then writes only EMAIL_HOST_USER/EMAIL_HOST_PASSWORD into `.env`) and for an HF write
-  token (used once for `publish_static.py`, not saved). Secrets can be copied then Enter (read from clipboard, then cleared),
-  because pasting into hidden prompts failed. **E-mail DONE 2026-12-08** (dedicated project Gmail, SMTP login test passed).
-- **2026-12-08 reset-code UI:** `static/otp-input.js` (loaded by `auth_base.html`, v=20261208a) turns the 6-digit code field
-  into six boxes (auto-advance, backspace, paste/autofill of the whole code); the real `code` field stays hidden in the form,
-  so the server is unchanged. CSS `.otp-boxes` at the end of `static/app.css`. 37 tests OK. The browser app has no reset-code screen.
-- **2026-12-08 settings fix:** "Send test e-mail" was a separate form, so ticking "Send fall alerts by e-mail" and pressing it
-  never saved the tick (fall e-mails stayed OFF). Now one form: the button is "Save & send test e-mail" and saves first; the
-  panel shows Fall alerts by e-mail ON/OFF. Test added. `email_enabled` turned ON in Postgres at the user's request (Audit row).
-  **HF publish DONE 2026-12-08** (Space Kashan84/guardianai-fyp2; live app.js verified identical to local, has bell + sidebar toggle).
-- **Migration `0003_email_log` APPLIED to Postgres `guardianai` (5432) on 2026-12-07** with the user's approval, after a backup:
-  `FYP-2\guardianai_postgres_backup_2026-12-07_before_0003.sql`. 4 incidents intact; e-mail alerts still off.
-  NOT applied to: the portable 5433 snapshot (`FYP-2\GuardianAI_PostgreSQL`) or `instance/guardianai.db` (SQLite). Run `manage.py migrate`
-  before using either with the new code.
-
-## Database ports (confusion seen 2026-12-07)
-- Django `.env` points at the **main** server `%USERPROFILE%\pg`, port **5432** (start with the `pg_ctl` line below).
-- `FYP-2\GuardianAI_PostgreSQL\START_DATABASE.bat` starts the **portable snapshot** (made for a teammate) on port **5433**.
-  Running that one does not make the local app work and its data is a 2026-12-03 copy.
-
 ## Gaps between the proposal and the build (be ready to explain)
 The FYP-I proposal form lists MediaPipe, a rule engine, TensorFlow/Keras LSTM, a Tkinter/PyQt desktop dashboard, UR Fall + MCFD data,
 a 70/15/15 split, ≥ 90% accuracy/recall and ≥ 15 FPS. The build uses YOLOv8-Pose, a PyTorch CNN-LSTM, a Django web dashboard and GMDCSA-24
 with leave-one-subject-out testing. The reason: real labelled video, a CPU-only laptop and subject-disjoint evaluation (see logs 01–03).
 
+## Databases
+- Django `.env` points at the **main** PostgreSQL in `%USERPROFILE%\pg`, port **5432**, database `guardianai` (protected, see CLAUDE.md).
+  Migration 0003 applied 2026-12-07 after backup `FYP-2\guardianai_postgres_backup_2026-12-07_before_0003.sql`.
+  It holds 6 real incidents (4 from 12-03, 2 from 12-08 video tests) and the e-mail log.
+  It does not start after a reboot:
+  `& "$env:USERPROFILE\pg\pgsql\bin\pg_ctl.exe" -D "$env:USERPROFILE\pg\data" -l "$env:USERPROFILE\pg\postgres.log" start`
+- `FYP-2\GuardianAI_PostgreSQL\START_DATABASE.bat` starts a **portable snapshot** (made for a teammate) on port **5433**, a 2026-12-03 copy,
+  **not** migrated to 0003. Starting it does not make the local app work (confusion seen 2026-12-07).
+- `instance/guardianai.db` (SQLite) is also not migrated to 0003. Run `manage.py migrate` before using either copy with the new code.
+- To go back to SQLite, remove the `GUARDIAN_DB=postgres` line from `.env`. Local login on both databases: kashan / 123 (local only).
+
+## Publishing and pushing (how it was done 2026-12-08)
+- **Live Space:** `deploy/publish_static.py` with a Hugging Face **write** token in `HF_TOKEN` (or run `FINISH_SETUP.bat`).
+  The token used on 12-08 was pasted in chat; the user was advised to delete it on huggingface.co.
+- **GitHub:** Git for Windows installed per user (`%LOCALAPPDATA%\Programs\Git\cmd\git.exe`; an older PortableGit is in `%USERPROFILE%\PortableGit`).
+  The sign-in is cached in Windows Credential Manager. Push from the local clone `FYP-2\FYP-2026-G6-github`: robocopy the working
+  folder into its `GuardianAI_FYP2\` (exclude `.venv __pycache__ instance .vscode demo_media logs .env kernel.errors.txt`), commit only
+  `GuardianAI_FYP2`, push `main`. Not pushed on purpose: `demo_media/` (people on video) and `weights/pose_onnx/` (38 MB, can be re-exported).
+  The clone's root `.gitattributes`, `.gitignore`, `CLAUDE.md` show line-ending-only changes; leave them uncommitted.
+
 ## Documentation drift (not yet fixed)
-- `docs/KNOWN_ISSUES.md` says 13 tracker tests; the code has 10. (`CLAUDE.md` fixed 2026-12-07: 37 Django tests.)
-- `docs/ACCEPTANCE.md` is from September (18 tests).
-- Fixed 2026-12-03: the GitHub root `README.md` now describes FYP-II, the results and why the approach changed (commit 649f5b8).
+- `docs/ACCEPTANCE.md` is from September (18 tests); kept as a historical record.
+- Fixed 2026-12-08: KNOWN_ISSUES test counts and time-zone item; README/TECHNICAL_OVERVIEW/ARCHITECTURE e-mail and alarm text.
 
 ## Live URL check (2026-12-03, office PC: Core i5-6500, Intel HD 530, Chrome)
-- The live Space files are byte-identical to `deploy/static_space/` (last publish 2026-11-13). No re-publish was needed.
 - Test method: Chrome driven by Playwright, with GMDCSA-24 clips played as a fake webcam on camera 1.
 - WebGPU: 480 px model, 120–150 ms per frame, 5.0–5.5 frames/s analysed, page smooth (median frame 16 ms), no console errors.
 - GPU disabled: WebAssembly with 4 threads, about 170 ms per frame, 3–4.7 frames/s.
@@ -114,16 +137,11 @@ with leave-one-subject-out testing. The reason: real labelled video, a CPU-only 
   A second fall by the same person within 30 s does not alert (per-person cooldown; adjustable in Settings).
 - Backup demo clips (GMDCSA-24, MIT licence) are in `FYP-2\Demo_Clips\` on the office PC, outside the repo.
 
-## Environment notes (team lead's office PC, updated 2026-12-03)
-- Python 3.12.8, with `.venv` holding requirements-ai.txt (torch 2.15 CPU, ultralytics 8.4.226, openvino 2026.5, Django 5.2.20).
-- New SQLite database `instance/guardianai.db` (migrated, seed_demo run). 33 + 10 tests pass on this PC.
+## Environment notes (team lead's office PC, updated 2026-12-08)
+- Python 3.12.8, with `.venv` holding requirements-ai.txt (torch 2.15 CPU, ultralytics 8.4.226, openvino 2026.5, Django 5.2.20, huggingface_hub).
 - Pose backend chosen: OpenVINO on Intel HD 530, about 30 ms per frame (`weights/pose_backend.json`).
-- PortableGit is in `%USERPROFILE%\PortableGit`; GitHub sign-in is cached by Git Credential Manager.
-- **PostgreSQL 16.16 (portable)** is in `%USERPROFILE%\pg` (data in `pg\data`, localhost:5432 only).
-  It holds database `guardianai` with login `guardian`; `.env` (git-ignored) points Django at it. 33 tests pass on it.
-  It contains 4 real fall incidents from replaying Demo_Clips (2026-12-03). Backup: `FYP-2\guardianai_postgres_backup_2026-12-03.sql`.
-  The server does not start by itself after a reboot:
-  `& "$env:USERPROFILE\pg\pgsql\bin\pg_ctl.exe" -D "$env:USERPROFILE\pg\data" -l "$env:USERPROFILE\pg\postgres.log" start`
-  To go back to SQLite, remove the `GUARDIAN_DB=postgres` line from `.env`. Local login on both databases: kashan / 123.
-- Start: `$env:DJANGO_DEBUG='1'; .venv\Scripts\python manage.py runserver 127.0.0.1:8000 --noreload`.
-  The first account registered becomes Administrator.
+- PostgreSQL 16.16 (portable) in `%USERPROFILE%\pg` (see Databases).
+- `.env` (git-ignored, never read by Claude) holds the DB settings and the project Gmail login.
+- Start: `$env:DJANGO_DEBUG='1'; .venv\Scripts\python manage.py runserver 127.0.0.1:8000 --noreload`
+  (Claude starts it in its own window titled "GuardianAI server (close to stop)"). The first account registered becomes Administrator.
+- Backups outside the repo: `FYP-2\backup_before_alert_changes_2026-12-07\` (Django files before the 12-07 changes) and the SQL dumps above.
