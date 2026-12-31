@@ -1,6 +1,6 @@
 # Project Status — GuardianAI (FYP-2026-G6)
 
-*Session hand-off file. Read this first in a new session, then `CLAUDE.md`. Last updated: 2026-12-08.*
+*Session hand-off file. Read this first. Last updated: 2026-12-08.*
 
 ## Where things stand
 - **Phase:** FYP-II, Fall 2026, Sohail University (SoCIS). Supervisor Sir Fida Hussain; co-supervisor Miss Madeeha Zaidi.
@@ -108,7 +108,7 @@ a 70/15/15 split, ≥ 90% accuracy/recall and ≥ 15 FPS. The build uses YOLOv8-
 with leave-one-subject-out testing. The reason: real labelled video, a CPU-only laptop and subject-disjoint evaluation (see logs 01–03).
 
 ## Databases
-- Django `.env` points at the **main** PostgreSQL in `%USERPROFILE%\pg`, port **5432**, database `guardianai` (protected, see CLAUDE.md).
+- Django `.env` points at the **main** PostgreSQL in `%USERPROFILE%\pg`, port **5432**, database `guardianai` (protected, do not reset or overwrite).
   Migration 0003 applied 2026-12-07 after backup `FYP-2\guardianai_postgres_backup_2026-12-07_before_0003.sql`.
   It holds 6 real incidents (4 from 12-03, 2 from 12-08 video tests) and the e-mail log.
   It does not start after a reboot:
@@ -125,7 +125,7 @@ with leave-one-subject-out testing. The reason: real labelled video, a CPU-only 
   The sign-in is cached in Windows Credential Manager. Push from the local clone `FYP-2\FYP-2026-G6-github`: robocopy the working
   folder into its `GuardianAI_FYP2\` (exclude `.venv __pycache__ instance .vscode demo_media logs .env kernel.errors.txt`), commit only
   `GuardianAI_FYP2`, push `main`. Not pushed on purpose: `demo_media/` (people on video) and `weights/pose_onnx/` (38 MB, can be re-exported).
-  The clone's root `.gitattributes`, `.gitignore`, `CLAUDE.md` show line-ending-only changes; leave them uncommitted.
+  The clone's root `.gitattributes`, `.gitignore` show line-ending-only changes; leave them uncommitted.
 
 ## Documentation drift (not yet fixed)
 - `docs/ACCEPTANCE.md` is from September (18 tests); kept as a historical record.
@@ -143,7 +143,7 @@ with leave-one-subject-out testing. The reason: real labelled video, a CPU-only 
 - Python 3.12.8, with `.venv` holding requirements-ai.txt (torch 2.15 CPU, ultralytics 8.4.226, openvino 2026.5, Django 5.2.20, huggingface_hub).
 - Pose backend chosen: OpenVINO on Intel HD 530, about 30 ms per frame (`weights/pose_backend.json`).
 - PostgreSQL 16.16 (portable) in `%USERPROFILE%\pg` (see Databases).
-- `.env` (git-ignored, never read by Claude) holds the DB settings and the project Gmail login.
+- `.env` (git-ignored, private) holds the DB settings and the project Gmail login.
 - Start: `$env:DJANGO_DEBUG='1'; .venv\Scripts\python manage.py runserver 127.0.0.1:8000 --noreload`
-  (Claude starts it in its own window titled "GuardianAI server (close to stop)"). The first account registered becomes Administrator.
+  (It can run in its own window titled "GuardianAI server (close to stop)"). The first account registered becomes Administrator.
 - Backups outside the repo: `FYP-2\backup_before_alert_changes_2026-12-07\` (Django files before the 12-07 changes) and the SQL dumps above.
